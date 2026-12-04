@@ -1,19 +1,3 @@
-"""Стъпка 1: откриване на кръгли обекти (монети) в изображение.
-
-Конвейер:
-    1. зареждане на снимката
-    2. преобразуване в сива скала
-    3. размазване (за по-малко шум и фалшиви кръгове)
-    4. Hough Circle Transform (cv2.HoughCircles)
-    5. чертане на намерените кръгове върху копие на снимката
-
-Пускане:
-    python src/detect_circles.py images/moneti_2lv.jpg --min-radius 100 --max-radius 170 --min-dist 200
-    python src/detect_circles.py images/moneti_present_all.jpg --min-radius 20 --max-radius 48 --min-dist 40
-
-Радиусите и разстоянието зависят от размера на монетите в снимката, затова
-се подават като параметри.
-"""
 import argparse
 from pathlib import Path
 
@@ -29,13 +13,11 @@ def load_image(path):
 
 
 def preprocess(image):
-    """Сива скала + размазване."""
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     return cv2.medianBlur(gray, 5)
 
 
 def detect_circles(gray, min_radius, max_radius, min_dist, param1, param2):
-    """Връща масив [[x, y, r], ...] или празен масив, ако няма кръгове."""
     circles = cv2.HoughCircles(
         gray,
         cv2.HOUGH_GRADIENT,
@@ -54,8 +36,8 @@ def detect_circles(gray, min_radius, max_radius, min_dist, param1, param2):
 def draw_circles(image, circles):
     result = image.copy()
     for i, (x, y, r) in enumerate(circles, start=1):
-        cv2.circle(result, (x, y), r, (0, 255, 0), 2)    # контур
-        cv2.circle(result, (x, y), 2, (0, 0, 255), 3)    # център
+        cv2.circle(result, (x, y), r, (0, 255, 0), 2)
+        cv2.circle(result, (x, y), 2, (0, 0, 255), 3)
         cv2.putText(result, str(i), (x - 6, y - r - 4 if y - r > 12 else y + r + 14),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 0, 0), 1, cv2.LINE_AA)
     return result
