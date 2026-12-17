@@ -40,9 +40,11 @@ def coin_sources():
 
 
 def paste_coin(canvas, coin_img, target_r, cx, cy, angle, scale):
-    size = coin_img.shape[0]
-    M = cv2.getRotationMatrix2D((size / 2, size / 2), angle, scale)
-    rotated = cv2.warpAffine(coin_img, M, (size, size), flags=cv2.INTER_CUBIC,
+    size = int(round(coin_img.shape[0] * scale))
+    interp = cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
+    scaled = cv2.resize(coin_img, (size, size), interpolation=interp)
+    M = cv2.getRotationMatrix2D((size / 2, size / 2), angle, 1.0)
+    rotated = cv2.warpAffine(scaled, M, (size, size), flags=cv2.INTER_CUBIC,
                              borderValue=(128, 128, 128))
     r = target_r * scale
     yy, xx = np.mgrid[0:size, 0:size]
@@ -64,15 +66,16 @@ def paste_coin(canvas, coin_img, target_r, cx, cy, angle, scale):
         canvas[ys0:ys1, xs0:xs1] = (roi * (1 - asub) + sub * asub).astype(np.uint8)
 
 
-def make_scene(sources, rng, bg_color, n_coins, size=(420, 640), hard=False):
+def make_scene(sources, rng, bg_color, n_coins, size=(420, 640), hard=False, extreme=False):
     h, w = size
+    scene_scale = rng.uniform(0.7, 1.4) if extreme else rng.uniform(0.8, 1.25) if hard else 1.0
     canvas = np.full((h, w, 3), bg_color, np.uint8)
     placed, truth = [], []
     attempts = 0
     while len(placed) < n_coins and attempts < 500:
         attempts += 1
         name, r, img = sources[rng.integers(len(sources))]
-        scale = rng.uniform(0.92, 1.08) if hard else rng.uniform(0.97, 1.03)
+        scale = scene_scale * rng.uniform(0.98, 1.02)
         rr = r * scale
         cx = rng.uniform(rr + 15, w - rr - 15)
         cy = rng.uniform(rr + 15, h - rr - 15)
@@ -83,14 +86,27 @@ def make_scene(sources, rng, bg_color, n_coins, size=(420, 640), hard=False):
         placed.append((cx, cy, rr))
         truth.append({"name": name, "x": cx, "y": cy, "r": rr, "angle": angle})
 
-    blur = (5, 5) if hard else (3, 3)
-    canvas = cv2.GaussianBlur(canvas, blur, 0)
-    brightness = rng.uniform(0.75, 1.1) if hard else rng.uniform(0.92, 1.05)
-    noise = 10 if hard else 3
+    if extreme:
+        kernel = np.zeros((9, 9), np.float32)
+        kernel[4, :] = 1.0 / 9
+        M = cv2.getRotationMatrix2D((4, 4), float(rng.uniform(0, 180)), 1.0)
+        canvas = cv2.filter2D(canvas, -1, cv2.warpAffine(kernel, M, (9, 9)))
+        small = cv2.resize(canvas, None, fx=0.7, fy=0.7, interpolation=cv2.INTER_AREA)
+        canvas = cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
+        gx = np.linspace(rng.uniform(0.7, 1.0), rng.uniform(1.0, 1.2), w)[None, :, None]
+        canvas = np.clip(canvas.astype(float) * gx, 0, 255).astype(np.uint8)
+        noise, quality = 16, 35
+    elif hard:
+        canvas = cv2.GaussianBlur(canvas, (5, 5), 0)
+        noise, quality = 10, 50
+    else:
+        canvas = cv2.GaussianBlur(canvas, (3, 3), 0)
+        noise, quality = 3, None
+    brightness = rng.uniform(0.75, 1.1) if hard or extreme else rng.uniform(0.92, 1.05)
     canvas = np.clip(canvas.astype(float) * brightness
                      + rng.normal(0, noise, canvas.shape), 0, 255).astype(np.uint8)
-    if hard:
-        _, buf = cv2.imencode(".jpg", canvas, [cv2.IMWRITE_JPEG_QUALITY, 50])
+    if quality:
+        _, buf = cv2.imencode(".jpg", canvas, [cv2.IMWRITE_JPEG_QUALITY, quality])
         canvas = cv2.imdecode(buf, cv2.IMREAD_COLOR)
     return canvas, truth
 
@@ -99,12 +115,14 @@ def main():
     parser = argparse.ArgumentParser(description="Генериране на тестови сцени с монети")
     parser.add_argument("--count", type=int, default=12)
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--extreme", action="store_true")
     parser.add_argument("--hard", action="store_true",
                         help="по-трудни сцени: повече шум, размазване, JPEG, по-голяма промяна на мащаба")
     parser.add_argument("--out", default=None)
     args = parser.parse_args()
     if args.out is None:
-        args.out = str(ROOT / "tests" / ("scenes_hard" if args.hard else "scenes"))
+        name = "scenes_extreme" if args.extreme else "scenes_hard" if args.hard else "scenes"
+        args.out = str(ROOT / "tests" / name)
 
     rng = np.random.default_rng(args.seed)
     sources = coin_sources()
@@ -113,7 +131,7 @@ def main():
     bg_names = list(BACKGROUNDS)
     for i in range(args.count):
         bg = bg_names[i % len(bg_names)]
-        scene, truth = make_scene(sources, rng, BACKGROUNDS[bg], int(rng.integers(5, 10)), hard=args.hard)
+        scene, truth = make_scene(sources, rng, BACKGROUNDS[bg], int(rng.integers(5, 10)), hard=args.hard, extreme=args.extreme)
         stem = f"scene_{i + 1:02d}_{bg}"
         cv2.imwrite(str(out / f"{stem}.png"), scene)
         (out / f"{stem}.json").write_text(json.dumps(truth, ensure_ascii=False, indent=1), encoding="utf-8")

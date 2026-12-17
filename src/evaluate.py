@@ -10,8 +10,7 @@ from match import ROOT, build_references
 from recognize import format_leva, recognize
 
 
-def evaluate(scenes_dir=ROOT / "tests" / "scenes"):
-    references = build_references()
+def collect(scenes_dir, references):
     truth_total = found_total = detected_ok = correct = 0
     sum_ok = scenes = 0
     errors = Counter()
@@ -20,7 +19,7 @@ def evaluate(scenes_dir=ROOT / "tests" / "scenes"):
 
     for png in sorted(Path(scenes_dir).glob("*.png")):
         truth = json.loads(png.with_suffix(".json").read_text(encoding="utf-8"))
-        results = recognize(load_image(png), references)
+        results, _ = recognize(load_image(png), references)
         scenes += 1
         truth_total += len(truth)
         found_total += len(results)
@@ -51,6 +50,16 @@ def evaluate(scenes_dir=ROOT / "tests" / "scenes"):
                      f"верни={scene_correct:2d}  сума: очаквана {format_leva(expected_sum)}, "
                      f"получена {format_leva(got_sum)}")
 
+    stats = dict(scenes=scenes, truth=truth_total, found=found_total, detected=detected_ok,
+                 correct=correct, sums=sum_ok, angle_errors=angle_errors, errors=errors, lines=lines)
+    return stats
+
+
+def evaluate(scenes_dir=ROOT / "tests" / "scenes"):
+    st = collect(scenes_dir, build_references())
+    scenes, truth_total, found_total = st["scenes"], st["truth"], st["found"]
+    detected_ok, correct, sum_ok = st["detected"], st["correct"], st["sums"]
+    angle_errors, errors, lines = st["angle_errors"], st["errors"], st["lines"]
     report = ["ОЦЕНКА НА ТОЧНОСТТА (тестови сцени)", ""] + lines + [""]
     report += [
         f"Сцени: {scenes}",

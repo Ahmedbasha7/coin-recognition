@@ -4,7 +4,7 @@ from pathlib import Path
 import cv2
 
 from detect_circles import load_image
-from match import build_references, classify
+from match import build_references, classify_all
 from segment import segment_coins
 
 
@@ -12,8 +12,10 @@ def format_leva(stotinki):
     return f"{stotinki // 100}.{stotinki % 100:02d} лв."
 
 
-def recognize(image, references):
-    return [(coin, classify(coin, references)) for coin in segment_coins(image)]
+def recognize(image, references, px_per_mm=None):
+    coins = segment_coins(image)
+    matches, scale = classify_all(coins, references, px_per_mm)
+    return list(zip(coins, matches)), scale
 
 
 def draw_results(image, results):
@@ -35,12 +37,13 @@ def main():
     parser = argparse.ArgumentParser(description="Разпознаване на монети")
     parser.add_argument("image")
     parser.add_argument("--out", default="output")
+    parser.add_argument("--px-per-mm", type=float, default=None)
     args = parser.parse_args()
 
     image = load_image(args.image)
-    results = recognize(image, build_references())
+    results, scale = recognize(image, build_references(), args.px_per_mm)
 
-    print(f"Намерени монети: {len(results)}")
+    print(f"Намерени монети: {len(results)} (мащаб: {scale:.2f} px/mm)")
     for coin, m in results:
         if m.known:
             print(f"  {coin.index:2d}: {m.name:15s} ({m.value / 100:.2f} лв.)  "
